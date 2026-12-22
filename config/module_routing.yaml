@@ -1,0 +1,31 @@
+# Deterministic module -> team/user routing rules.
+# Checked BEFORE the historical-ticket AI fallback router.
+#
+# Tips:
+# - Replace team_id and user_id with real IDs from your Odoo instance.
+# - Run `python scripts/inspect_odoo_fields.py` to list teams, users, and fields.
+# - If a ticket matches multiple distinct modules, the router treats it as ambiguous
+#   and falls back to historical AI routing (or logs all matched modules).
+
+modules:
+  # Example entries — replace with your actual modules:
+  module1:
+    display_name: "Module 1"
+    aliases: ["module 1", "mod1"]
+    team_id: 1
+    user_id: 10
+    backup_user_id: null
+
+  module2:
+    display_name: "Module 2"
+    aliases: ["module 2", "mod2"]
+    team_id: 1
+    user_id: 11
+    backup_user_id: null
+
+# Optional hard overrides evaluated before everything else (e.g., VIP or security keywords).
+keyword_overrides: []
+#  - name: "Security Incident"
+#    keywords: ["data breach", "unauthorized access", "phishing"]
+#    team_id: 5
+#    user_id: 20

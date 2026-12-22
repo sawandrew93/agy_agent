@@ -1,0 +1,21 @@
+[project]
+name = "odoo-helpdesk-ai"
+version = "0.1.0"
+description = "Local Ollama AI triage, KB ingestion, self-improvement loop, and Google Chat bot for Odoo 19/20 Helpdesk"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.115.0,<1.0.0",
+  "uvicorn[standard]>=0.30.0,<1.0.0",
+  "psycopg[binary]>=3.2.0,<4.0.0",
+  "pgvector>=0.3.0,<1.0.0",
+  "PyYAML>=6.0.1,<7.0.0",
+]
+
+[project.optional-dependencies]
+gchat = [
+  "google-auth>=2.35.0,<3.0.0",
+  "requests>=2.32.0,<3.0.0",
+]
+dev = [
+  "pytest>=8.0.0,<9.0.0",
+]
