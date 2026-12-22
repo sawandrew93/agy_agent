@@ -62,10 +62,15 @@ class Settings:
     poll_solved_interval_seconds: int = 300
     poll_batch_size: int = 25
 
-    # Ollama
+    # LLM & embeddings (supports reverse-proxied Ollama with API key OR OpenAI-compatible APIs)
+    llm_provider: str = "ollama"  # 'ollama' | 'openai'
     ollama_url: str = "http://localhost:11434"
+    ollama_api_key: str = ""
     ollama_chat_model: str = "qwen3.5:9b"
     ollama_embed_model: str = "bge-m3"
+    embed_provider: str = ""      # defaults to llm_provider
+    embed_base_url: str = ""      # defaults to ollama_url
+    embed_api_key: str | None = None  # defaults to ollama_api_key
     ollama_embed_dim: int = 1024
     ollama_num_ctx: int = 12288
     ollama_timeout_seconds: int = 180
@@ -102,9 +107,14 @@ class Settings:
             poll_interval_seconds=_env_int("POLL_INTERVAL_SECONDS", 30),
             poll_solved_interval_seconds=_env_int("POLL_SOLVED_INTERVAL_SECONDS", 300),
             poll_batch_size=_env_int("POLL_BATCH_SIZE", 25),
-            ollama_url=os.getenv("OLLAMA_URL", "http://localhost:11434").rstrip("/"),
-            ollama_chat_model=os.getenv("OLLAMA_CHAT_MODEL", "qwen3.5:9b").strip(),
-            ollama_embed_model=os.getenv("OLLAMA_EMBED_MODEL", "bge-m3").strip(),
+            llm_provider=(os.getenv("LLM_PROVIDER", "ollama").strip().lower() or "ollama"),
+            ollama_url=(os.getenv("LLM_BASE_URL") or os.getenv("OLLAMA_URL") or "http://localhost:11434").rstrip("/"),
+            ollama_api_key=(os.getenv("LLM_API_KEY") or os.getenv("OLLAMA_API_KEY") or "").strip(),
+            ollama_chat_model=(os.getenv("LLM_CHAT_MODEL") or os.getenv("OLLAMA_CHAT_MODEL") or "qwen3.5:9b").strip(),
+            ollama_embed_model=(os.getenv("EMBED_MODEL") or os.getenv("OLLAMA_EMBED_MODEL") or "bge-m3").strip(),
+            embed_provider=os.getenv("EMBED_PROVIDER", "").strip().lower(),
+            embed_base_url=os.getenv("EMBED_BASE_URL", "").rstrip("/"),
+            embed_api_key=os.getenv("EMBED_API_KEY", "").strip() or None,
             ollama_embed_dim=_env_int("OLLAMA_EMBED_DIM", 1024),
             ollama_num_ctx=_env_int("OLLAMA_NUM_CTX", 12288),
             ollama_timeout_seconds=_env_int("OLLAMA_TIMEOUT_SECONDS", 180),
@@ -118,6 +128,24 @@ class Settings:
             gchat_verify_audience=os.getenv("GCHAT_VERIFY_AUDIENCE", "").strip(),
             gchat_service_account_json=os.getenv("GCHAT_SERVICE_ACCOUNT_JSON", "").strip(),
             gchat_allowed_domain=os.getenv("GCHAT_ALLOWED_DOMAIN", "").strip(),
+        )
+
+
+    def build_llm_client(self):
+        """Construct an OllamaClient configured for Ollama or OpenAI-compatible endpoints."""
+        from app.ollama_client import OllamaClient
+
+        return OllamaClient(
+            base_url=self.ollama_url,
+            chat_model=self.ollama_chat_model,
+            embed_model=self.ollama_embed_model,
+            provider=self.llm_provider,
+            api_key=self.ollama_api_key,
+            embed_provider=self.embed_provider or None,
+            embed_base_url=self.embed_base_url or None,
+            embed_api_key=self.embed_api_key,
+            num_ctx=self.ollama_num_ctx,
+            timeout=self.ollama_timeout_seconds,
         )
 
 

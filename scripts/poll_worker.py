@@ -20,7 +20,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from app.config import Settings, load_routing_config
 from app.kb_store import KBStore
 from app.odoo_client import OdooJSON2Client
-from app.ollama_client import OllamaClient
 from app.poller import poll_new_tickets, poll_solved_tickets
 
 logger = logging.getLogger(__name__)
@@ -42,13 +41,7 @@ def _build_runtime():
         database=settings.odoo_db,
         module_field=settings.odoo_module_field,
     )
-    ollama = OllamaClient(
-        base_url=settings.ollama_url,
-        chat_model=settings.ollama_chat_model,
-        embed_model=settings.ollama_embed_model,
-        num_ctx=settings.ollama_num_ctx,
-        timeout=settings.ollama_timeout_seconds,
-    )
+    ollama = settings.build_llm_client()
     store = KBStore(settings.database_url)
     return settings, routing, odoo, ollama, store
 

@@ -13,7 +13,6 @@ from app.gap_loop import evaluate_closed_ticket
 from app.gchat import parse_chat_command, verify_gchat_domain
 from app.kb_store import KBStore
 from app.odoo_client import OdooJSON2Client
-from app.ollama_client import OllamaClient
 from app.triage import triage_ticket
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -31,13 +30,7 @@ def _get_runtime():
         database=settings.odoo_db,
         module_field=settings.odoo_module_field,
     )
-    ollama = OllamaClient(
-        base_url=settings.ollama_url,
-        chat_model=settings.ollama_chat_model,
-        embed_model=settings.ollama_embed_model,
-        num_ctx=settings.ollama_num_ctx,
-        timeout=settings.ollama_timeout_seconds,
-    )
+    ollama = settings.build_llm_client()
     store = KBStore(settings.database_url)
     return settings, routing, odoo, ollama, store
 
@@ -106,7 +99,9 @@ def health() -> dict[str, str]:
     settings = Settings.from_env()
     return {
         "status": "ok",
+        "llm_provider": settings.llm_provider,
         "chat_model": settings.ollama_chat_model,
+        "embed_provider": settings.embed_provider or settings.llm_provider,
         "embed_model": settings.ollama_embed_model,
         "dry_run": str(settings.triage_dry_run).lower(),
     }

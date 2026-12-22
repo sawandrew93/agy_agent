@@ -18,7 +18,6 @@ from app.config import Settings, load_routing_config
 from app.ingestion import ingest_solved_tickets
 from app.kb_store import KBStore
 from app.odoo_client import OdooJSON2Client
-from app.ollama_client import OllamaClient
 
 
 def main() -> None:
@@ -39,13 +38,7 @@ def main() -> None:
         database=settings.odoo_db,
         module_field=settings.odoo_module_field,
     )
-    ollama = OllamaClient(
-        base_url=settings.ollama_url,
-        chat_model=settings.ollama_chat_model,
-        embed_model=settings.ollama_embed_model,
-        num_ctx=settings.ollama_num_ctx,
-        timeout=settings.ollama_timeout_seconds,
-    )
+    ollama = settings.build_llm_client()
     store = KBStore(settings.database_url)
 
     stats = ingest_solved_tickets(

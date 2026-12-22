@@ -12,11 +12,29 @@ Local **Ollama (`qwen3.5:9b` + `bge-m3`)** AI triage agent for **Odoo Enterprise
 
 ## Quickstart
 
-### 1. Pull Ollama Models
-```bash
-ollama pull qwen3.5:9b
-ollama pull bge-m3
-```
+### 1. Configure LLM & Embeddings (Reverse-Proxied Ollama or OpenAI-Compatible)
+Set these in `.env`:
+- **Reverse-proxied Ollama with API key (default):**
+  ```env
+  LLM_PROVIDER=ollama
+  LLM_BASE_URL=https://ollama.your-domain.com
+  LLM_API_KEY=your-proxy-api-key
+  LLM_CHAT_MODEL=qwen3.5:9b
+  EMBED_MODEL=bge-m3
+  ```
+- **Any OpenAI-compatible API (OpenAI, LiteLLM, OpenRouter, vLLM, Groq, or Ollama `/v1`):**
+  ```env
+  LLM_PROVIDER=openai
+  LLM_BASE_URL=https://api.openai.com/v1
+  LLM_API_KEY=sk-...
+  LLM_CHAT_MODEL=gpt-4o-mini
+  # Keep your existing bge-m3 embeddings on Ollama so you don't have to re-index Postgres:
+  EMBED_PROVIDER=ollama
+  EMBED_BASE_URL=https://ollama.your-domain.com
+  EMBED_API_KEY=your-proxy-api-key
+  EMBED_MODEL=bge-m3
+  ```
+*(Legacy `OLLAMA_URL`, `OLLAMA_API_KEY`, `OLLAMA_CHAT_MODEL`, and `OLLAMA_EMBED_MODEL` env vars also continue to work as fallbacks.)*
 
 ### 2. Configure Environment
 ```bash
