@@ -51,6 +51,7 @@ class Settings:
     triage_dry_run: bool = True
     auto_assign_team: bool = False
     auto_assign_user: bool = False
+    enforce_team_membership: bool = False
     fallback_min_confidence: float = 0.70
 
     # Security (only needed if using optional webhook endpoints)
@@ -101,6 +102,7 @@ class Settings:
             triage_dry_run=_env_bool("TRIAGE_DRY_RUN", True),
             auto_assign_team=_env_bool("AUTO_ASSIGN_TEAM", False),
             auto_assign_user=_env_bool("AUTO_ASSIGN_USER", False),
+            enforce_team_membership=_env_bool("ENFORCE_TEAM_MEMBERSHIP", False),
             fallback_min_confidence=_env_float("FALLBACK_MIN_CONFIDENCE", 0.70),
             odoo_webhook_secret=os.getenv("ODOO_WEBHOOK_SECRET", "").strip(),
             poll_enabled=_env_bool("POLL_ENABLED", True),

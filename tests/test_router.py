@@ -130,6 +130,29 @@ class RouterTests(unittest.TestCase):
         self.assertEqual(decision.routing_method, "historical_ai")
         self.assertEqual(decision.matched_modules, ["module1", "module2"])
 
+    def test_allows_active_user_outside_incomplete_team_member_ids_by_default(self) -> None:
+        # Mirrors real Odoo setup where team_id=19 only lists admin [2] in member_ids
+        teams = [TeamInfo(19, "SAP S/4 Hana Public Cloud - MM", [2])]
+        users = [UserInfo(2, "Admin", True), UserInfo(22, "Clara Mon", True)]
+        routing = RoutingConfig(
+            modules={"mm": ModuleRule("mm", "MM", ["material management"], team_id=19, user_id=22)}
+        )
+        ticket = Ticket(id=7, name="PO issue in MM", description="")
+        decision = route_ticket(ticket, routing=routing, kb_hits=[], teams=teams, active_users=users)
+        self.assertEqual(decision.team_id, 19)
+        self.assertEqual(decision.user_id, 22)
+
+        strict = route_ticket(
+            ticket,
+            routing=routing,
+            kb_hits=[],
+            teams=teams,
+            active_users=users,
+            enforce_team_membership=True,
+        )
+        self.assertEqual(strict.team_id, 19)
+        self.assertIsNone(strict.user_id)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -107,6 +107,61 @@ def health() -> dict[str, str]:
     }
 
 
+@app.get("/kb/summary")
+def kb_summary() -> dict[str, Any]:
+    """Summarize ingested KB articles by status and Helpdesk team."""
+    settings = Settings.from_env()
+    return KBStore(settings.database_url).get_kb_summary()
+
+
+@app.get("/kb")
+def list_kb(
+    limit: int = 20,
+    offset: int = 0,
+    team_id: int | None = None,
+    module: str | None = None,
+    status: str | None = None,
+    search: str | None = None,
+) -> dict[str, Any]:
+    """Browse ingested KB articles with optional filters."""
+    settings = Settings.from_env()
+    items = KBStore(settings.database_url).list_kb_articles(
+        limit=max(1, min(limit, 200)),
+        offset=max(0, offset),
+        team_id=team_id,
+        module_key=module,
+        status=status,
+        search=search,
+    )
+    return {"count": len(items), "items": items}
+
+
+@app.get("/kb/{article_id}")
+def get_kb(article_id: int) -> dict[str, Any]:
+    """Inspect a single KB article in full."""
+    settings = Settings.from_env()
+    article = KBStore(settings.database_url).get_kb_article(article_id)
+    if not article:
+        raise HTTPException(status_code=404, detail=f"KB article #{article_id} not found")
+    return article
+
+
+@app.get("/triage-runs")
+def list_triage_runs(limit: int = 20) -> dict[str, Any]:
+    """Browse recent triage runs and generated internal log notes."""
+    settings = Settings.from_env()
+    items = KBStore(settings.database_url).list_triage_runs(limit=max(1, min(limit, 200)))
+    return {"count": len(items), "items": items}
+
+
+@app.get("/kb-gaps")
+def list_kb_gaps(limit: int = 20) -> dict[str, Any]:
+    """List pending KB/routing gaps discovered on closed tickets."""
+    settings = Settings.from_env()
+    items = KBStore(settings.database_url).list_pending_gaps(limit=max(1, min(limit, 200)))
+    return {"count": len(items), "items": items}
+
+
 @app.post("/webhooks/odoo/ticket-created")
 async def odoo_ticket_created(
     request: Request,

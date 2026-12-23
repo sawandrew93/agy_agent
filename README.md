@@ -57,9 +57,27 @@ curl http://localhost:8000/health
 ```
 
 ### 5. Ingest Historical Solved Tickets (Phase 1)
+Preview which tickets match your filters first (`--dry-run` skips LLM and DB writes):
 ```bash
-docker compose exec api python3 scripts/ingest_tickets.py --max-tickets 200 --batch-size 25
+docker compose exec api python3 scripts/ingest_tickets.py \
+  --team-id 18 --date-from 2026-01-01 --date-to 2026-12-31 --stages Closed --dry-run
 ```
+Then ingest (filtered runs do **not** overwrite the global checkpoint):
+```bash
+docker compose exec api python3 scripts/ingest_tickets.py \
+  --team-id 18,19 --date-from 2026-06-01 --stages Closed --max-tickets 50 --batch-size 10
+```
+You can also pass `--ticket-ids 2,7,15` or `--date-field write_date`.
+
+#### Inspect Ingested Data (CLI or Browser)
+```bash
+docker compose exec api python3 scripts/inspect_kb.py                  # summary + recent KB cards
+docker compose exec api python3 scripts/inspect_kb.py --team-id 18     # filter by team
+docker compose exec api python3 scripts/inspect_kb.py --id 1           # full card details
+docker compose exec api python3 scripts/inspect_kb.py --triage-runs    # generated dry-run notes
+docker compose exec api python3 scripts/inspect_kb.py --gaps           # pending KB gaps
+```
+Or open in your browser: `http://localhost:8000/kb`, `http://localhost:8000/kb/summary`, `http://localhost:8000/kb/1`, `http://localhost:8000/triage-runs`, `http://localhost:8000/kb-gaps`.
 
 ### 6. Polling Mode (Default — No Odoo Webhook / Admin Setup Needed)
 `docker compose up -d --build` automatically starts the **`poller`** service (`scripts/poll_worker.py`) using only your dedicated AI user's API key:

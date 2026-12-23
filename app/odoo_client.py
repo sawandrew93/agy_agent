@@ -58,6 +58,8 @@ def _default_post_json(
 class OdooJSON2Client:
     """Thin adapter around the few Odoo models needed by the Helpdesk AI agent."""
 
+    READ_ONLY_METHODS = frozenset({"search_read", "read", "search", "search_count", "fields_get"})
+
     def __init__(
         self,
         base_url: str,
@@ -65,6 +67,7 @@ class OdooJSON2Client:
         database: str = "",
         timeout: int = 30,
         module_field: str = "",
+        read_only: bool = False,
         post_fn: PostJSONFn | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
@@ -72,6 +75,7 @@ class OdooJSON2Client:
         self.database = database
         self.timeout = timeout
         self.module_field = module_field.strip()
+        self.read_only = bool(read_only)
         self._post_fn = post_fn or _default_post_json
 
     def call(
@@ -84,6 +88,10 @@ class OdooJSON2Client:
     ) -> Any:
         if not self.base_url or not self.api_key:
             raise ValueError("ODOO_URL and ODOO_API_KEY must be configured")
+        if self.read_only and method not in self.READ_ONLY_METHODS:
+            raise PermissionError(
+                f"Blocked non-read Odoo API call '{model}.{method}' while client is in read-only mode"
+            )
 
         url = f"{self.base_url}/json/2/{model}/{method}"
         headers = {
@@ -119,12 +127,75 @@ class OdooJSON2Client:
             "partner_id",
             "stage_id",
             "tag_ids",
+            "properties",
             "create_uid",
+            "create_date",
             "write_date",
         ]
         if self.module_field and self.module_field not in fields:
             fields.append(self.module_field)
         return fields
+
+    def _get_team_properties_map(self) -> dict[int, dict[str, dict[str, Any]]]:
+        """Cache per-team ticket_properties schemas so hex keys/options resolve to labels."""
+        if hasattr(self, "_cached_team_props_map"):
+            return self._cached_team_props_map
+        props_map: dict[int, dict[str, dict[str, Any]]] = {}
+        try:
+            rows = self.call(
+                "helpdesk.team",
+                "search_read",
+                {"domain": [], "fields": ["id", "ticket_properties"]},
+            )
+            for row in rows:
+                tid = int(row["id"])
+                field_defs: dict[str, dict[str, Any]] = {}
+                for prop in row.get("ticket_properties") or []:
+                    if not isinstance(prop, dict):
+                        continue
+                    ptype = prop.get("type")
+                    pname = prop.get("name")
+                    label = str(prop.get("string") or "").strip()
+                    if not pname or not label or ptype == "separator":
+                        continue
+                    sel_map = {
+                        str(k): str(v)
+                        for k, v in (prop.get("selection") or [])
+                    }
+                    field_defs[str(pname)] = {
+                        "label": label,
+                        "type": ptype,
+                        "selection": sel_map,
+                    }
+                props_map[tid] = field_defs
+        except Exception:
+            props_map = {}
+        self._cached_team_props_map = props_map
+        return props_map
+
+    def _resolve_properties(self, team_id: int | None, raw_props: Any) -> dict[str, str]:
+        if not team_id or not isinstance(raw_props, dict):
+            return {}
+        defs = self._get_team_properties_map().get(team_id) or {}
+        resolved: dict[str, str] = {}
+        for key, val in raw_props.items():
+            if val is None or val is False or val == "":
+                continue
+            info = defs.get(str(key))
+            if not info:
+                continue
+            label = info["label"]
+            if info["type"] == "selection":
+                resolved[label] = info["selection"].get(str(val), str(val))
+            elif isinstance(val, (list, tuple)) and len(val) >= 2:
+                resolved[label] = str(val[1])
+            elif isinstance(val, bool):
+                resolved[label] = "Yes" if val else "No"
+            else:
+                text = str(val).strip()
+                if text:
+                    resolved[label] = text
+        return resolved
 
     def _tag_names_map(self, tag_ids: list[int]) -> dict[int, str]:
         unique_ids = sorted({int(tid) for tid in tag_ids if tid})
@@ -138,10 +209,19 @@ class OdooJSON2Client:
         return {int(row["id"]): str(row["name"]) for row in rows if row.get("id") and row.get("name")}
 
     def _parse_ticket(self, row: dict[str, Any], tag_map: dict[int, str]) -> Ticket:
+        team_id = _m2o_id(row.get("team_id"))
+        resolved_props = self._resolve_properties(team_id, row.get("properties"))
+
         module_raw: str | None = None
         if self.module_field and self.module_field in row:
             val = row.get(self.module_field)
             module_raw = _m2o_name(val) or (str(val).strip() if val else None)
+        if not module_raw and resolved_props:
+            # Auto-pick a property labeled "Module" (case-insensitive) if present for this team.
+            for label, val in resolved_props.items():
+                if label.strip().lower() == "module":
+                    module_raw = val
+                    break
 
         tag_ids = [int(t) for t in (row.get("tag_ids") or []) if isinstance(t, int)]
         tag_names = [tag_map[t] for t in tag_ids if t in tag_map]
@@ -150,7 +230,7 @@ class OdooJSON2Client:
             id=int(row["id"]),
             name=str(row.get("name") or ""),
             description=str(row.get("description") or ""),
-            team_id=_m2o_id(row.get("team_id")),
+            team_id=team_id,
             team_name=_m2o_name(row.get("team_id")),
             user_id=_m2o_id(row.get("user_id")),
             user_name=_m2o_name(row.get("user_id")),
@@ -160,7 +240,9 @@ class OdooJSON2Client:
             stage_name=_m2o_name(row.get("stage_id")),
             tag_names=tag_names,
             module_raw=module_raw,
+            properties=resolved_props,
             create_uid=_m2o_id(row.get("create_uid")),
+            create_date=str(row.get("create_date") or "") or None,
             write_date=str(row.get("write_date") or "") or None,
         )
 
@@ -298,6 +380,8 @@ class OdooJSON2Client:
 
     def post_internal_note(self, ticket_id: int, body_html: str) -> int | None:
         """Post an INTERNAL log note (mail.mt_note) so the customer is never emailed."""
+        if self.read_only:
+            raise PermissionError("Blocked post_internal_note while client is in read-only mode")
         result = self.call(
             "helpdesk.ticket",
             "message_post",
@@ -324,6 +408,8 @@ class OdooJSON2Client:
         user_id: int | None = None,
         add_tag_name: str | None = None,
     ) -> None:
+        if self.read_only:
+            raise PermissionError("Blocked assign_ticket while client is in read-only mode")
         vals: dict[str, Any] = {}
         if team_id is not None:
             vals["team_id"] = int(team_id)
@@ -342,6 +428,8 @@ class OdooJSON2Client:
         )
 
     def _get_or_create_tag(self, name: str) -> int | None:
+        if self.read_only:
+            raise PermissionError("Blocked _get_or_create_tag while client is in read-only mode")
         existing = self.call(
             "helpdesk.tag",
             "search_read",

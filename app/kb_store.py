@@ -461,3 +461,153 @@ class KBStore:
             "last_write_date": row[1],
             "total_ingested": int(row[2] or 0),
         }
+
+    def get_kb_summary(self) -> dict[str, Any]:
+        """Return high-level counts of ingested KB articles by status and team."""
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute("SELECT COUNT(*), COALESCE(SUM(frequency), 0) FROM kb_articles")
+            total_articles, total_merged = cur.fetchone()
+            cur.execute(
+                "SELECT status, COUNT(*) FROM kb_articles GROUP BY status ORDER BY status"
+            )
+            by_status = {str(r[0]): int(r[1]) for r in cur.fetchall()}
+            cur.execute(
+                """
+                SELECT team_id, COALESCE(team_name, '(none)'), COUNT(*)
+                FROM kb_articles
+                GROUP BY team_id, team_name
+                ORDER BY COUNT(*) DESC, team_id ASC NULLS LAST
+                """
+            )
+            by_team = [
+                {"team_id": r[0], "team_name": str(r[1]), "count": int(r[2])}
+                for r in cur.fetchall()
+            ]
+        return {
+            "total_articles": int(total_articles or 0),
+            "total_tickets_represented": int(total_merged or 0),
+            "by_status": by_status,
+            "by_team": by_team,
+        }
+
+    def list_kb_articles(
+        self,
+        *,
+        limit: int = 20,
+        offset: int = 0,
+        team_id: int | None = None,
+        module_key: str | None = None,
+        status: str | None = None,
+        search: str | None = None,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: dict[str, Any] = {"limit": limit, "offset": offset}
+        if team_id is not None:
+            clauses.append("team_id = %(team_id)s")
+            params["team_id"] = int(team_id)
+        if module_key:
+            clauses.append("module_key = %(module_key)s")
+            params["module_key"] = module_key.strip().lower()
+        if status:
+            clauses.append("status = %(status)s")
+            params["status"] = status.strip().lower()
+        if search:
+            clauses.append("(title ILIKE %(search)s OR search_text ILIKE %(search)s)")
+            params["search"] = f"%{search.strip()}%"
+
+        where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+        sql = f"""
+        SELECT
+            id, external_key, title, team_id, team_name, module_key,
+            resolved_by_name, source_ticket_ids, frequency, status, resolved_at, updated_at
+        FROM kb_articles
+        {where}
+        ORDER BY updated_at DESC, id DESC
+        LIMIT %(limit)s OFFSET %(offset)s
+        """
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(sql, params)
+            rows = cur.fetchall()
+        return [
+            {
+                "id": int(r[0]),
+                "external_key": r[1],
+                "title": str(r[2]),
+                "team_id": r[3],
+                "team_name": r[4],
+                "module_key": r[5],
+                "resolved_by_name": r[6],
+                "source_ticket_ids": list(r[7] or []),
+                "frequency": int(r[8] or 1),
+                "status": str(r[9]),
+                "resolved_at": str(r[10]) if r[10] else None,
+                "updated_at": str(r[11]) if r[11] else None,
+            }
+            for r in rows
+        ]
+
+    def get_kb_article(self, article_id: int) -> dict[str, Any] | None:
+        sql = """
+        SELECT
+            id, external_key, title, problem_summary, symptoms_keywords, root_cause,
+            resolution_steps, team_id, team_name, module_key, resolved_by_user_id,
+            resolved_by_name, source_ticket_ids, frequency, status, resolved_at,
+            created_at, updated_at
+        FROM kb_articles
+        WHERE id = %s
+        """
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(sql, (int(article_id),))
+            r = cur.fetchone()
+        if not r:
+            return None
+        return {
+            "id": int(r[0]),
+            "external_key": r[1],
+            "title": str(r[2]),
+            "problem_summary": str(r[3]),
+            "symptoms_keywords": list(r[4] or []),
+            "root_cause": str(r[5] or ""),
+            "resolution_steps": str(r[6]),
+            "team_id": r[7],
+            "team_name": r[8],
+            "module_key": r[9],
+            "resolved_by_user_id": r[10],
+            "resolved_by_name": r[11],
+            "source_ticket_ids": list(r[12] or []),
+            "frequency": int(r[13] or 1),
+            "status": str(r[14]),
+            "resolved_at": str(r[15]) if r[15] else None,
+            "created_at": str(r[16]) if r[16] else None,
+            "updated_at": str(r[17]) if r[17] else None,
+        }
+
+    def list_triage_runs(self, *, limit: int = 20) -> list[dict[str, Any]]:
+        sql = """
+        SELECT
+            odoo_ticket_id, ticket_name, detected_module, routing_method,
+            predicted_team_id, predicted_user_id, confidence, cited_kb_ids,
+            log_note_html, dry_run, created_at
+        FROM triage_runs
+        ORDER BY created_at DESC, id DESC
+        LIMIT %s
+        """
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(sql, (int(limit),))
+            rows = cur.fetchall()
+        return [
+            {
+                "odoo_ticket_id": int(r[0]),
+                "ticket_name": str(r[1]),
+                "detected_module": r[2],
+                "routing_method": str(r[3]),
+                "predicted_team_id": r[4],
+                "predicted_user_id": r[5],
+                "confidence": float(r[6]),
+                "cited_kb_ids": list(r[7] or []),
+                "log_note_html": str(r[8]),
+                "dry_run": bool(r[9]),
+                "created_at": str(r[10]) if r[10] else None,
+            }
+            for r in rows
+        ]

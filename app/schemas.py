@@ -21,7 +21,9 @@ class Ticket:
     stage_name: str | None = None
     tag_names: list[str] = field(default_factory=list)
     module_raw: str | None = None
+    properties: dict[str, str] = field(default_factory=dict)
     create_uid: int | None = None
+    create_date: str | None = None
     write_date: str | None = None
 
 

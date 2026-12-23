@@ -200,6 +200,7 @@ def triage_ticket(
         ollama_client=ollama,
         open_ticket_counts=open_counts,
         min_confidence=settings.fallback_min_confidence,
+        enforce_team_membership=settings.enforce_team_membership,
     )
 
     note_data = _draft_log_note(ticket, kb_hits, ollama)

@@ -90,9 +90,13 @@ def _pick_module_user(
     rule: ModuleRule,
     teams_by_id: dict[int, TeamInfo],
     active_users: dict[int, UserInfo],
+    *,
+    enforce_team_membership: bool = False,
 ) -> tuple[int | None, str]:
     team = teams_by_id.get(rule.team_id) if rule.team_id else None
-    member_set = set(team.member_ids) if team and team.member_ids else None
+    member_set = (
+        set(team.member_ids) if (enforce_team_membership and team and team.member_ids) else None
+    )
 
     for label, uid in [("primary", rule.user_id), ("backup", rule.backup_user_id)]:
         if not uid:
@@ -103,7 +107,7 @@ def _pick_module_user(
             continue
         return uid, f"{label} owner"
 
-    return None, "no eligible active owner in team"
+    return None, "no eligible active owner"
 
 
 def _build_fallback_candidates(
@@ -111,6 +115,8 @@ def _build_fallback_candidates(
     teams_by_id: dict[int, TeamInfo],
     active_users: dict[int, UserInfo],
     open_ticket_counts: dict[int, int] | None = None,
+    *,
+    enforce_team_membership: bool = False,
     max_teams: int = 5,
     max_users_per_team: int = 5,
 ) -> list[dict[str, Any]]:
@@ -126,7 +132,8 @@ def _build_fallback_candidates(
 
         uid = hit.resolved_by_user_id
         team = teams_by_id[hit.team_id]
-        if uid and uid in active_users and (not team.member_ids or uid in team.member_ids):
+        member_ok = (not enforce_team_membership) or (not team.member_ids) or (uid in team.member_ids)
+        if uid and uid in active_users and member_ok:
             user_scores[(hit.team_id, uid)] += weight
             if hit.title and len(user_topics[(hit.team_id, uid)]) < 3:
                 user_topics[(hit.team_id, uid)].append(hit.title)
@@ -172,6 +179,7 @@ def route_ticket(
     ollama_client: Any = None,
     open_ticket_counts: dict[int, int] | None = None,
     min_confidence: float = 0.70,
+    enforce_team_membership: bool = False,
 ) -> RouteDecision:
     """Choose team_id and user_id using keyword override -> module rule -> historical AI fallback."""
     teams_by_id = {t.id: t for t in teams}
@@ -198,7 +206,12 @@ def route_ticket(
         mod_key = matched_modules[0]
         rule = routing.modules[mod_key]
         tid = rule.team_id if (rule.team_id in teams_by_id) else None
-        uid, owner_note = _pick_module_user(rule, teams_by_id, users_by_id)
+        uid, owner_note = _pick_module_user(
+            rule,
+            teams_by_id,
+            users_by_id,
+            enforce_team_membership=enforce_team_membership,
+        )
         return RouteDecision(
             routing_method="module_rule",
             team_id=tid,
@@ -215,6 +228,7 @@ def route_ticket(
         teams_by_id,
         users_by_id,
         open_ticket_counts=open_ticket_counts,
+        enforce_team_membership=enforce_team_membership,
     )
     if not candidates:
         return RouteDecision(
